@@ -1,0 +1,12 @@
+.git
+.gitignore
+.dockerignore
+docs/
+tests/
+scripts/
+manifests/
+charts/
+migrations/
+*.md
+Makefile
+.env*

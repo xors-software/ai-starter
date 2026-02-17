@@ -1,0 +1,104 @@
+# NetworkPolicy enforces zero-trust networking for sandbox pods.
+#
+# Default posture: DENY ALL egress.
+# Only exception: traffic to the auth gateway's ClusterIP on its service port.
+#
+# This means sandbox pods:
+#   - Cannot resolve external DNS names
+#   - Cannot reach the internet
+#   - Cannot communicate with other sandboxes
+#   - Can ONLY talk to the auth gateway, which proxies to your backend
+
+---
+# Deny all egress from sandbox pods by default.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-deny-all-egress
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/part-of: agent-sandbox-kit
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Egress
+  egress: [] # Empty = deny all
+
+---
+# Allow sandbox pods to reach the auth gateway only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-allow-auth-gateway
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/part-of: agent-sandbox-kit
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: auth-gateway
+      ports:
+        - protocol: TCP
+          port: 8081
+
+---
+# Allow sandbox pods to reach CoreDNS for internal DNS resolution.
+# Required so sandboxes can resolve the auth gateway's service name.
+# If you want to eliminate even internal DNS, use the gateway's ClusterIP directly.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-allow-dns
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/part-of: agent-sandbox-kit
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# Ingress policy: sandbox pods accept no inbound traffic
+# except from the orchestrator (for health checks and exec).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-ingress-from-orchestrator
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/part-of: agent-sandbox-kit
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: orchestrator

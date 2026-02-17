@@ -1,0 +1,81 @@
+# RBAC configuration for the agent-sandbox-kit components.
+# The orchestrator needs permissions to create/delete SandboxClaims.
+# The controller (installed separately) needs broader permissions.
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sandbox-system
+  labels:
+    app.kubernetes.io/part-of: agent-sandbox-kit
+
+---
+# ServiceAccount for the orchestrator.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-orchestrator
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/component: orchestrator
+    app.kubernetes.io/part-of: agent-sandbox-kit
+
+---
+# Role: orchestrator can manage SandboxClaims and read pods in its namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sandbox-orchestrator
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/component: orchestrator
+    app.kubernetes.io/part-of: agent-sandbox-kit
+rules:
+  # Manage SandboxClaims (create, get, list, watch, delete, patch).
+  - apiGroups: ["agent-sandbox.sigs.k8s.io"]
+    resources: ["sandboxclaims"]
+    verbs: ["create", "get", "list", "watch", "delete", "patch"]
+  # Read SandboxClaim status.
+  - apiGroups: ["agent-sandbox.sigs.k8s.io"]
+    resources: ["sandboxclaims/status"]
+    verbs: ["get", "watch"]
+  # Read pods (for health checks and status).
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  # Exec into pods (for token injection and health checks).
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+
+---
+# Bind the role to the orchestrator service account.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sandbox-orchestrator
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/component: orchestrator
+    app.kubernetes.io/part-of: agent-sandbox-kit
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sandbox-orchestrator
+subjects:
+  - kind: ServiceAccount
+    name: sandbox-orchestrator
+    namespace: sandbox-system
+
+---
+# ServiceAccount for the auth gateway (minimal permissions).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-auth-gateway
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/component: auth-gateway
+    app.kubernetes.io/part-of: agent-sandbox-kit
+automountServiceAccountToken: false

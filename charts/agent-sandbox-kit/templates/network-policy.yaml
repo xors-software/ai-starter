@@ -1,0 +1,92 @@
+{{- if .Values.networkPolicy.enabled }}
+---
+# Default: deny all egress from sandbox pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-deny-all-egress
+  namespace: {{ .Values.sandboxNamespace }}
+  labels:
+    {{- include "agent-sandbox-kit.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Egress
+  egress: []
+
+---
+# Allow sandbox → auth gateway only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-allow-auth-gateway
+  namespace: {{ .Values.sandboxNamespace }}
+  labels:
+    {{- include "agent-sandbox-kit.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: auth-gateway
+      ports:
+        - protocol: TCP
+          port: {{ .Values.authGateway.port }}
+
+---
+# Allow sandbox → CoreDNS for internal service resolution.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-allow-dns
+  namespace: {{ .Values.sandboxNamespace }}
+  labels:
+    {{- include "agent-sandbox-kit.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# Ingress: only orchestrator can reach sandbox pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-ingress-from-orchestrator
+  namespace: {{ .Values.sandboxNamespace }}
+  labels:
+    {{- include "agent-sandbox-kit.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: orchestrator
+{{- end }}

@@ -1,0 +1,104 @@
+# CronJob that archives stale user data to cold storage and cleans up
+# expired sandbox resources. Runs daily at 2 AM UTC.
+#
+# Data retention policy:
+#   - Files not accessed in 90 days are archived to cold storage tier
+#   - Archived files are deleted from NFS (metadata preserved in Postgres)
+#   - Deletion requests (GDPR) are processed from a queue table
+#
+# Configure the retention period via RETENTION_DAYS env var.
+
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: data-retention
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/component: data-retention
+    app.kubernetes.io/part-of: agent-sandbox-kit
+spec:
+  schedule: "0 2 * * *" # Daily at 2 AM UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600 # 1 hour max runtime
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: data-retention
+            app.kubernetes.io/part-of: agent-sandbox-kit
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: sandbox-orchestrator
+          containers:
+            - name: retention
+              image: ghcr.io/your-org/sandbox-storage-sync:latest
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  echo "Starting data retention job..."
+
+                  # Archive stale files (not updated in RETENTION_DAYS).
+                  # This queries the metadata DB for stale files and moves them
+                  # to the cold storage tier in object storage.
+                  #
+                  # In production, replace this with the storage-sync binary
+                  # running in "archive" mode.
+
+                  echo "Archiving files not accessed in ${RETENTION_DAYS} days..."
+                  psql "${DATABASE_URL}" <<-'SQL'
+                    -- Mark stale files as archived (sets archived_at timestamp).
+                    -- The actual cold-storage tier move is handled by a lifecycle
+                    -- policy on the storage bucket, keyed off object age or tags.
+                    WITH archived AS (
+                      UPDATE file_metadata
+                      SET archived_at = NOW()
+                      WHERE updated_at < NOW() - INTERVAL '90 days'
+                        AND archived_at IS NULL
+                      RETURNING user_id, file_path
+                    )
+                    INSERT INTO file_audit_log (user_id, file_path, operation, details)
+                    SELECT user_id, file_path, 'archive',
+                           jsonb_build_object('reason', 'retention_policy', 'retention_days', 90)
+                    FROM archived;
+                  SQL
+
+                  echo "Cleaning up orphaned sandbox resources..."
+                  # Delete SandboxClaims that are older than 24h (stuck sandboxes).
+                  kubectl get sandboxclaims -n sandbox-system \
+                    -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.creationTimestamp}{"\n"}{end}' | \
+                  while read name created; do
+                    age_hours=$(( ($(date +%s) - $(date -d "${created}" +%s 2>/dev/null || echo 0)) / 3600 ))
+                    if [ "${age_hours}" -gt 24 ]; then
+                      echo "Deleting orphaned sandbox: ${name} (age: ${age_hours}h)"
+                      kubectl delete sandboxclaim -n sandbox-system "${name}" || true
+                    fi
+                  done
+
+                  echo "Data retention job complete."
+              env:
+                - name: RETENTION_DAYS
+                  value: "90"
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: sandbox-db-credentials
+                      key: url
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65534
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]

@@ -1,0 +1,40 @@
+# Binaries
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go
+vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+*.pem
+*.key
+
+# Build
+dist/
+coverage.out
+*.test
+
+# Helm
+charts/agent-sandbox-kit/charts/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup

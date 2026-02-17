@@ -1,0 +1,112 @@
+# Default values for agent-sandbox-kit.
+# Override with values-gcp.yaml or values-azure.yaml for cloud-specific settings.
+
+# -- Global settings
+global:
+  # Container image registry prefix.
+  imageRegistry: ghcr.io/your-org
+
+  # Image pull policy for all containers.
+  imagePullPolicy: IfNotPresent
+
+  # Image pull secrets (if using a private registry).
+  imagePullSecrets: []
+
+# -- Namespace where sandbox pods will run.
+sandboxNamespace: sandbox-system
+
+# -- Orchestrator service configuration.
+orchestrator:
+  replicaCount: 2
+  image:
+    repository: sandbox-orchestrator
+    tag: "latest"
+  port: 8080
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  env:
+    TOKEN_SIGNING_KEY: "change-me-in-production"
+    TOKEN_TTL: "1h"
+    SANDBOX_NAMESPACE: "sandbox-system"
+
+# -- Auth gateway configuration.
+authGateway:
+  replicaCount: 2
+  image:
+    repository: sandbox-auth-gateway
+    tag: "latest"
+  port: 8081
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  env:
+    BACKEND_URL: "http://backend.default.svc.cluster.local:8080"
+    TOKEN_SIGNING_KEY: "change-me-in-production"
+    TOKEN_TTL: "1h"
+
+# -- Storage sync service configuration.
+storageSync:
+  image:
+    repository: sandbox-storage-sync
+    tag: "latest"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# -- Storage backend configuration.
+storage:
+  # Backend type: "gcs" or "azure"
+  backend: gcs
+  # Bucket/container name for object storage.
+  bucket: "agent-sandbox-files"
+
+# -- NFS configuration for user file mounts.
+nfs:
+  # NFS server address (set per cloud in values-gcp.yaml / values-azure.yaml).
+  server: ""
+  # Base path on the NFS server.
+  basePath: "/users"
+
+# -- Database (Postgres) configuration for file metadata.
+database:
+  # Connection string. Use a secret reference in production.
+  url: "postgres://sandbox:sandbox@postgres.sandbox-system.svc:5432/sandbox?sslmode=require"
+
+# -- Sandbox template defaults.
+sandboxTemplate:
+  # Runtime class for sandbox pods.
+  # GKE: "gvisor"
+  # AKS with Kata: "kata-qemu"
+  runtimeClassName: gvisor
+  # Default resource limits for sandbox pods.
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  # Warm pool size (number of pre-warmed pods).
+  warmPoolSize: 3
+
+# -- Network policy settings.
+networkPolicy:
+  enabled: true
+
+# -- Service account settings.
+serviceAccount:
+  create: true
+  annotations: {}

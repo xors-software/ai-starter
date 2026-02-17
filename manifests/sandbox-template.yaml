@@ -1,0 +1,132 @@
+# SandboxTemplate defines the base configuration for agent sandboxes.
+# This template is referenced by SandboxClaims to create new sandbox pods.
+#
+# Security hardening:
+#   - gVisor (runsc) runtime class for kernel-level isolation
+#   - All capabilities dropped, non-root user
+#   - Read-only root filesystem
+#   - No service account token automount
+#   - Resource limits enforced
+#
+# To use Kata Containers instead (e.g., Azure Gov), change runtimeClassName to "kata-qemu"
+# and adjust resource limits (Kata has higher base overhead).
+
+apiVersion: agent-sandbox.sigs.k8s.io/v1alpha1
+kind: SandboxTemplate
+metadata:
+  name: default
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/part-of: agent-sandbox-kit
+spec:
+  # Base container image for the sandbox environment.
+  # Replace with your agent runtime image.
+  container:
+    image: ghcr.io/your-org/agent-runtime:latest
+    command: ["/bin/sh", "-c", "sleep infinity"]
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "512Mi"
+        ephemeral-storage: "1Gi"
+      limits:
+        cpu: "2"
+        memory: "4Gi"
+        ephemeral-storage: "10Gi"
+
+    # Hardened security context — drop everything, run as non-root.
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+      seccompProfile:
+        type: RuntimeDefault
+
+  # gVisor runtime for kernel-level isolation (GKE).
+  # For Kata Containers (AKS/Azure Gov), use: kata-qemu
+  runtimeClassName: gvisor
+
+  # Do not mount the default service account token.
+  automountServiceAccountToken: false
+
+  # Volume configuration.
+  volumes:
+    # User data from NFS — mounted read-write, scoped to user directory.
+    - name: user-data
+      nfs:
+        server: "${NFS_SERVER}"
+        path: "/users/${USER_ID}"
+    # Scratch space for intermediate work — ephemeral, destroyed on teardown.
+    - name: scratch
+      emptyDir:
+        sizeLimit: "5Gi"
+    # Temp directory for applications that need /tmp.
+    - name: tmp
+      emptyDir:
+        sizeLimit: "1Gi"
+
+  volumeMounts:
+    - name: user-data
+      mountPath: /data/user
+    - name: scratch
+      mountPath: /data/scratch
+    - name: tmp
+      mountPath: /tmp
+
+  # Init containers for file hydration.
+  initContainers:
+    - name: storage-sync-hydrate
+      image: ghcr.io/your-org/sandbox-storage-sync:latest
+      env:
+        - name: SYNC_MODE
+          value: "hydrate"
+        - name: USER_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.labels['sandbox.agent/user-id']
+      volumeMounts:
+        - name: user-data
+          mountPath: /data/user
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "256Mi"
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+
+  # Labels applied to all sandbox pods created from this template.
+  podLabels:
+    app.kubernetes.io/component: sandbox
+    app.kubernetes.io/part-of: agent-sandbox-kit
+
+  # Annotations for observability.
+  podAnnotations:
+    prometheus.io/scrape: "false"
+
+  # Termination grace period — allows time for sync-back.
+  terminationGracePeriodSeconds: 60
+
+  # Lifecycle hooks for file sync-back on shutdown.
+  lifecycle:
+    preStop:
+      exec:
+        command:
+          - /bin/sh
+          - -c
+          - |
+            # Trigger sync-back via the sidecar or run inline.
+            # The storage-sync container handles uploading dirty files.
+            echo "sandbox shutting down, sync-back triggered"

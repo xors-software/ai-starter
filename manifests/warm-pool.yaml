@@ -1,0 +1,42 @@
+# SandboxWarmPool maintains a set of pre-warmed sandbox pods ready for
+# instant allocation. This eliminates cold-start latency when a new
+# conversation begins.
+#
+# How it works:
+#   1. The controller pre-creates `size` sandbox pods from the template.
+#   2. When a SandboxClaim is created, it's matched to a warm pod instantly.
+#   3. The controller backfills the pool to maintain the desired size.
+#
+# Sizing guidance:
+#   - Start with 2-3 for development.
+#   - Production: set to ~10-20% of peak concurrent conversations.
+#   - Monitor sandbox_warm_pool_available metric to tune.
+
+apiVersion: agent-sandbox.sigs.k8s.io/v1alpha1
+kind: SandboxWarmPool
+metadata:
+  name: default-pool
+  namespace: sandbox-system
+  labels:
+    app.kubernetes.io/part-of: agent-sandbox-kit
+spec:
+  # Reference to the SandboxTemplate used for pre-warming.
+  templateRef:
+    name: default
+
+  # Number of warm pods to maintain.
+  # Adjust based on expected concurrent conversations.
+  size: 3
+
+  # Maximum number of warm pods (prevents runaway scaling).
+  maxSize: 10
+
+  # How long a warm pod can sit idle before being recycled.
+  # Prevents stale pods from accumulating.
+  maxIdleTime: 30m
+
+  # Strategy for recycling idle warm pods.
+  recycleStrategy:
+    type: RollingReplace
+    # Replace warm pods one at a time to maintain availability.
+    maxUnavailable: 1

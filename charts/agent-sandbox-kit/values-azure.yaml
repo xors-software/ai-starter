@@ -1,0 +1,47 @@
+# Azure-specific overrides for agent-sandbox-kit.
+# Supports both commercial Azure and Azure Government.
+#
+# Prerequisites:
+#   - AKS cluster with Kata Containers runtime class (for gov cloud)
+#     or standard containerd (for commercial)
+#   - Azure Files (NFS) for file mounts
+#   - Azure Blob Storage for object storage
+#   - Azure Database for Postgres (or in-cluster Postgres)
+#   - Managed Identity configured for storage access
+
+storage:
+  backend: azure
+  bucket: "agent-sandbox-files"
+
+# Azure-specific storage account.
+azure:
+  storageAccount: "yourstorageaccount"
+
+nfs:
+  # Azure Files NFS endpoint.
+  # Create with: az storage share-rm create --storage-account <account> \
+  #   --name sandbox-nfs --enabled-protocol NFS --quota 1024
+  server: "yourstorageaccount.file.core.windows.net"
+  basePath: "/yourstorageaccount/sandbox-nfs/users"
+
+database:
+  # Azure Database for Postgres connection.
+  url: "postgres://sandbox:CHANGEME@your-server.postgres.database.azure.com:5432/sandbox?sslmode=require"
+
+sandboxTemplate:
+  # Kata Containers for Azure Gov (hardware-level isolation).
+  # For commercial Azure, use "runc" or leave empty for default.
+  runtimeClassName: kata-qemu
+  # Kata has higher base overhead — adjust resources accordingly.
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "4"
+      memory: 8Gi
+
+serviceAccount:
+  create: true
+  annotations:
+    azure.workload.identity/client-id: "YOUR-MANAGED-IDENTITY-CLIENT-ID"

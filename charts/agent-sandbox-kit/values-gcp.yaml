@@ -1,0 +1,34 @@
+# GCP-specific overrides for agent-sandbox-kit.
+#
+# Prerequisites:
+#   - GKE cluster with gVisor (Sandbox) node pool enabled
+#   - Cloud Filestore instance for NFS
+#   - GCS bucket for object storage
+#   - Cloud SQL Postgres instance (or in-cluster Postgres)
+#   - Workload Identity configured for GCS access
+
+storage:
+  backend: gcs
+  bucket: "your-project-agent-sandbox-files"
+
+nfs:
+  # GCP Filestore instance IP address.
+  # Create with: gcloud filestore instances create sandbox-nfs \
+  #   --zone=us-central1-a --tier=BASIC_HDD --file-share=name=sandbox,capacity=1TB \
+  #   --network=name=default
+  server: "10.0.0.2"
+  basePath: "/sandbox/users"
+
+database:
+  # Cloud SQL connection (via Cloud SQL Auth Proxy sidecar).
+  url: "postgres://sandbox:CHANGEME@127.0.0.1:5432/sandbox?sslmode=disable"
+
+sandboxTemplate:
+  # GKE gVisor runtime class.
+  runtimeClassName: gvisor
+
+# GCP-specific service account annotations for Workload Identity.
+serviceAccount:
+  create: true
+  annotations:
+    iam.gke.io/gcp-service-account: sandbox-kit@your-project.iam.gserviceaccount.com

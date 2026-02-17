@@ -1,0 +1,19 @@
+apiVersion: v2
+name: agent-sandbox-kit
+description: |
+  Agent Sandbox Infrastructure Starter Kit.
+  Deploys the orchestrator, auth gateway, storage sync, and supporting
+  infrastructure for running Kubernetes-native AI agent sandboxes.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - agent
+  - sandbox
+  - kubernetes
+  - ai
+  - infrastructure
+home: https://github.com/your-org/agent-sandbox-kit
+maintainers:
+  - name: Your Team
+    email: team@your-org.com
